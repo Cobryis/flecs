@@ -90502,13 +90502,19 @@ bool flecs_query_sparse_select_wildcard(
                 ECS_INTERNAL_ERROR, NULL);
             op_ctx->cr = cr->pair->first.next;
         }
+
+        if (!op_ctx->cr) {
+            return false;
+        }
     } else {
         goto next_select;
     }
 
 next:
+    /* A pair no entity has any more keeps its record, with an empty sparse
+     * set. Skip it: the pairs after it can still match. */
     if (!flecs_query_sparse_init_sparse(op_ctx, op_ctx->cr)) {
-        return false;
+        goto next_component;
     }
 
 next_select:
@@ -90592,8 +90598,10 @@ bool flecs_query_sparse_select_all_wildcard_pairs(
     }
 
 next:
+    /* A pair no entity has any more keeps its record, with an empty sparse
+     * set. Skip it: the pairs after it can still match. */
     if (!flecs_query_sparse_init_sparse(op_ctx, op_ctx->cr)) {
-        return false;
+        goto next_component;
     }
 
 next_select:
@@ -90764,8 +90772,13 @@ bool flecs_query_sparse_with_wildcard(
     }
 
 next:
+    /* A pair no entity has any more keeps its record, with an empty sparse
+     * set. Skip it: the pairs after it can still match. */
     if (!flecs_query_sparse_init_sparse(op_ctx, op_ctx->cr)) {
-        return not;
+        if (not) {
+            return not;
+        }
+        goto next_component;
     }
 
 next_select: {
@@ -90836,8 +90849,10 @@ bool flecs_query_sparse_with_all_wildcard_pairs(
     }
 
 next:
+    /* A pair no entity has any more keeps its record, with an empty sparse
+     * set. Skip it: the pairs after it can still match. */
     if (!flecs_query_sparse_init_sparse(op_ctx, op_ctx->cr)) {
-        return false;
+        goto next_component;
     }
 
 next_select: {
