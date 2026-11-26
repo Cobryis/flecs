@@ -18,17 +18,33 @@ ecs_sparse_page_t* flecs_sparse_page_new(
     int32_t count = ecs_vec_count(&sparse->pages);
     ecs_sparse_page_t *pages;
 
-    if (count <= page_index) {
-        ecs_vec_set_count_t(a, &sparse->pages, ecs_sparse_page_t, page_index + 1);
+    /* The page array starts at the lowest page in use (page_base), so that a
+     * set which only holds high ids doesn't pay for the pages below them. */
+    if (!count) {
+        sparse->page_base = page_index;
+    }
+
+    int32_t page_base = sparse->page_base;
+    if (page_index < page_base) {
+        /* Grow toward lower pages: existing pages move up */
+        int32_t grow = page_base - page_index;
+        ecs_vec_set_count_t(a, &sparse->pages, ecs_sparse_page_t, count + grow);
         pages = ecs_vec_first_t(&sparse->pages, ecs_sparse_page_t);
-        ecs_os_memset_n(&pages[count], 0, ecs_sparse_page_t, (1 + page_index - count));
+        ecs_os_memmove_n(&pages[grow], pages, ecs_sparse_page_t, count);
+        ecs_os_memset_n(pages, 0, ecs_sparse_page_t, grow);
+        sparse->page_base = page_base = page_index;
+    } else if (count <= (page_index - page_base)) {
+        int32_t new_count = page_index - page_base + 1;
+        ecs_vec_set_count_t(a, &sparse->pages, ecs_sparse_page_t, new_count);
+        pages = ecs_vec_first_t(&sparse->pages, ecs_sparse_page_t);
+        ecs_os_memset_n(&pages[count], 0, ecs_sparse_page_t, (new_count - count));
     } else {
         pages = ecs_vec_first_t(&sparse->pages, ecs_sparse_page_t);
     }
 
     ecs_assert(pages != NULL, ECS_INTERNAL_ERROR, NULL);
 
-    ecs_sparse_page_t *result = &pages[page_index];
+    ecs_sparse_page_t *result = &pages[page_index - page_base];
     ecs_assert(result->sparse == NULL, ECS_INTERNAL_ERROR, NULL);
     ecs_assert(result->data == NULL, ECS_INTERNAL_ERROR, NULL);
 
@@ -84,7 +100,8 @@ ecs_sparse_page_t* flecs_sparse_get_page(
     int32_t page_index)
 {
     ecs_assert(page_index >= 0, ECS_INVALID_PARAMETER, NULL);
-    if (page_index >= ecs_vec_count(&sparse->pages)) {
+    page_index -= sparse->page_base;
+    if (page_index < 0 || page_index >= ecs_vec_count(&sparse->pages)) {
         return NULL;
     }
     return ecs_vec_get_t(&sparse->pages, ecs_sparse_page_t, page_index);
@@ -242,6 +259,7 @@ void flecs_sparse_init(
 {
     ecs_assert(result != NULL, ECS_OUT_OF_MEMORY, NULL);
     result->size = size;
+    result->page_base = 0;
     result->max_id = UINT64_MAX;
     result->allocator = allocator;
     result->page_allocator = page_allocator;
@@ -577,8 +595,10 @@ void* flecs_sparse_get_w_check(
     ecs_assert(sparse != NULL, ECS_INVALID_PARAMETER, NULL);
     ecs_assert(size == sparse->size, ECS_INVALID_PARAMETER, NULL);
 
-    int32_t page_index = FLECS_SPARSE_PAGE(id);
-    if (checked && page_index >= ecs_vec_count(&sparse->pages)) {
+    int32_t page_index = FLECS_SPARSE_PAGE(id) - sparse->page_base;
+    if (checked && (page_index < 0 ||
+        page_index >= ecs_vec_count(&sparse->pages)))
+    {
         return NULL;
     }
 
@@ -661,8 +681,8 @@ void flecs_sparse_shrink(
 
         bool has_alive = false;
         for (e = 0; e < FLECS_SPARSE_PAGE_SIZE; e ++) {
-            uint64_t id = 
-                flecs_ito(uint64_t, (i * FLECS_SPARSE_PAGE_SIZE) + e);
+            uint64_t id = flecs_ito(uint64_t,
+                ((i + sparse->page_base) * FLECS_SPARSE_PAGE_SIZE) + e);
 
             if (flecs_sparse_is_alive(sparse, id)) {
                 has_alive = true;
