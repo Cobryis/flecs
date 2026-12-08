@@ -7304,3 +7304,163 @@ void DontFragment_trivial_sparse_desc_terms(void) {
 
     ecs_fini(world);
 }
+
+/* A pair that every entity has lost keeps its component record, with an empty
+ * sparse set. A wildcard over the relationship must still match the pairs
+ * around it, in whichever order the records are walked. */
+static
+void flecs_emptied_pair_world(
+    ecs_world_t *world,
+    ecs_entity_t Rel,
+    ecs_entity_t Foo,
+    ecs_entity_t *tgt_out,
+    ecs_entity_t *e_out)
+{
+    ecs_entity_t TgtA = ecs_new(world);
+    ecs_entity_t TgtB = ecs_new(world);
+    ecs_entity_t TgtC = ecs_new(world);
+
+    ecs_entity_t e1 = Foo ? ecs_new_w_id(world, Foo) : ecs_new(world);
+    ecs_entity_t e2 = Foo ? ecs_new_w_id(world, Foo) : ecs_new(world);
+    ecs_entity_t e3 = Foo ? ecs_new_w_id(world, Foo) : ecs_new(world);
+
+    ecs_add_pair(world, e1, Rel, TgtA);
+    ecs_add_pair(world, e2, Rel, TgtB);
+    ecs_add_pair(world, e3, Rel, TgtC);
+
+    ecs_remove_pair(world, e1, Rel, TgtA);
+    ecs_delete(world, e3);
+
+    test_assert(!ecs_has_pair(world, e1, Rel, TgtA));
+    test_assert(ecs_has_pair(world, e2, Rel, TgtB));
+
+    *tgt_out = TgtB;
+    *e_out = e2;
+}
+
+static
+void flecs_expect_only(
+    ecs_query_t *q,
+    int8_t field,
+    ecs_id_t id,
+    ecs_entity_t e)
+{
+    int32_t found = 0;
+    ecs_iter_t it = ecs_query_iter(q->world, q);
+    while (ecs_query_next(&it)) {
+        for (int32_t i = 0; i < it.count; i ++) {
+            test_uint(e, it.entities[i]);
+            test_uint(id, ecs_field_id(&it, field));
+            found ++;
+        }
+    }
+    test_int(1, found);
+}
+
+void DontFragment_this_sparse_second_wildcard_w_emptied_pair(void) {
+    ecs_world_t *world = ecs_mini();
+
+    ECS_ENTITY(world, Rel, DontFragment);
+
+    ecs_entity_t tgt, e;
+    flecs_emptied_pair_world(world, Rel, 0, &tgt, &e);
+
+    ecs_query_t *q = ecs_query(world, {
+        .terms = {{ ecs_pair(Rel, EcsWildcard) }},
+        .cache_kind = cache_kind
+    });
+    test_assert(q != NULL);
+
+    flecs_expect_only(q, 0, ecs_pair(Rel, tgt), e);
+
+    ecs_query_fini(q);
+
+    ecs_fini(world);
+}
+
+void DontFragment_this_written_sparse_second_wildcard_w_emptied_pair(void) {
+    ecs_world_t *world = ecs_mini();
+
+    ECS_TAG(world, Foo);
+    ECS_ENTITY(world, Rel, DontFragment);
+
+    ecs_entity_t tgt, e;
+    flecs_emptied_pair_world(world, Rel, Foo, &tgt, &e);
+
+    ecs_query_t *q = ecs_query(world, {
+        .terms = {{ Foo }, { ecs_pair(Rel, EcsWildcard) }},
+        .cache_kind = cache_kind
+    });
+    test_assert(q != NULL);
+
+    flecs_expect_only(q, 1, ecs_pair(Rel, tgt), e);
+
+    ecs_query_fini(q);
+
+    ecs_fini(world);
+}
+
+void DontFragment_this_wildcard_wildcard_pair_w_emptied_pair(void) {
+    ecs_world_t *world = ecs_mini();
+
+    ECS_ENTITY(world, Rel, DontFragment);
+
+    ecs_entity_t tgt, e;
+    flecs_emptied_pair_world(world, Rel, 0, &tgt, &e);
+
+    ecs_query_t *q = ecs_query(world, {
+        .terms = {{ ecs_pair(EcsWildcard, EcsWildcard) }},
+        .cache_kind = cache_kind
+    });
+    test_assert(q != NULL);
+
+    int32_t found = 0;
+    ecs_iter_t it = ecs_query_iter(world, q);
+    while (ecs_query_next(&it)) {
+        if (ecs_field_id(&it, 0) != ecs_pair(Rel, tgt)) {
+            continue;
+        }
+        for (int32_t i = 0; i < it.count; i ++) {
+            test_uint(e, it.entities[i]);
+            found ++;
+        }
+    }
+    test_int(1, found);
+
+    ecs_query_fini(q);
+
+    ecs_fini(world);
+}
+
+void DontFragment_this_written_wildcard_wildcard_pair_w_emptied_pair(void) {
+    ecs_world_t *world = ecs_mini();
+
+    ECS_TAG(world, Foo);
+    ECS_ENTITY(world, Rel, DontFragment);
+
+    ecs_entity_t tgt, e;
+    flecs_emptied_pair_world(world, Rel, Foo, &tgt, &e);
+
+    ecs_query_t *q = ecs_query(world, {
+        .terms = {{ Foo }, { ecs_pair(EcsWildcard, EcsWildcard) }},
+        .cache_kind = cache_kind
+    });
+    test_assert(q != NULL);
+
+    int32_t found = 0;
+    ecs_iter_t it = ecs_query_iter(world, q);
+    while (ecs_query_next(&it)) {
+        if (ecs_field_id(&it, 1) != ecs_pair(Rel, tgt)) {
+            continue;
+        }
+        for (int32_t i = 0; i < it.count; i ++) {
+            test_uint(e, it.entities[i]);
+            found ++;
+        }
+    }
+    test_int(1, found);
+
+    ecs_query_fini(q);
+
+    ecs_fini(world);
+}
