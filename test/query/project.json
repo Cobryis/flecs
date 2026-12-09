@@ -2492,7 +2492,11 @@
                 "1_sparse_written_up_w_non_fragmenting_childof",
                 "1_sparse_written_self_up_w_non_fragmenting_childof",
                 "src_var_w_trait_on_dont_fragment_tag",
-                "src_var_w_trait_on_dont_fragment_tag_anonymous"
+                "src_var_w_trait_on_dont_fragment_tag_anonymous",
+                "this_sparse_second_wildcard_w_emptied_pair",
+                "this_written_sparse_second_wildcard_w_emptied_pair",
+                "this_wildcard_wildcard_pair_w_emptied_pair",
+                "this_written_wildcard_wildcard_pair_w_emptied_pair"
             ]
         }, {
             "id": "NonFragmentingChildOf",
