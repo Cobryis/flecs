@@ -427,6 +427,86 @@ void Sparse_create_low_page_after_high(void) {
     flecs_sparse_free(sp);
 }
 
+void Sparse_high_ids_keep_page_array_small(void) {
+    ecs_sparse_t *sp = flecs_sparse_new(NULL, NULL, int);
+
+    /* A set that only holds high ids has no pages for the ids below them */
+    uint64_t base = 4u * 1024u * 1024u;
+    int i;
+    for (i = 0; i < 200; i ++) {
+        int *ptr = flecs_sparse_insert_t(sp, int, base + (uint64_t)i);
+        test_assert(ptr != NULL);
+        *ptr = i;
+    }
+
+    test_int(flecs_sparse_count(sp), 200);
+    test_assert(ecs_vec_count(&sp->pages) <=
+        (200 / FLECS_SPARSE_PAGE_SIZE) + 1);
+
+    for (i = 0; i < 200; i ++) {
+        int *ptr = flecs_sparse_get_t(sp, int, base + (uint64_t)i);
+        test_assert(ptr != NULL);
+        test_int(*ptr, i);
+    }
+
+    test_assert(flecs_sparse_get_t(sp, int, 100) == NULL);
+    test_assert(flecs_sparse_get_t(sp, int, base - 1) == NULL);
+    test_assert(flecs_sparse_get_t(sp, int, base + 100000) == NULL);
+    test_bool(flecs_sparse_is_alive(sp, 100), false);
+    test_bool(flecs_sparse_has(sp, base - 1), false);
+
+    flecs_sparse_free(sp);
+}
+
+void Sparse_low_id_after_high_keeps_values(void) {
+    ecs_sparse_t *sp = flecs_sparse_new(NULL, NULL, int);
+
+    uint64_t high = 4u * 1024u * 1024u;
+    int *ptr_high = flecs_sparse_insert_t(sp, int, high);
+    test_assert(ptr_high != NULL);
+    *ptr_high = 10;
+
+    /* The page array grows toward lower pages; values stay where they are */
+    int *ptr_mid = flecs_sparse_insert_t(sp, int, 70000);
+    test_assert(ptr_mid != NULL);
+    *ptr_mid = 20;
+
+    int *ptr_low = flecs_sparse_insert_t(sp, int, 3);
+    test_assert(ptr_low != NULL);
+    *ptr_low = 30;
+
+    test_int(flecs_sparse_count(sp), 3);
+    test_assert(flecs_sparse_get_t(sp, int, high) == ptr_high);
+    test_assert(flecs_sparse_get_t(sp, int, 70000) == ptr_mid);
+    test_assert(flecs_sparse_get_t(sp, int, 3) == ptr_low);
+    test_int(*ptr_high, 10);
+    test_int(*ptr_mid, 20);
+    test_int(*ptr_low, 30);
+    test_assert(flecs_sparse_get_t(sp, int, 4) == NULL);
+    test_assert(flecs_sparse_get_t(sp, int, 69000) == NULL);
+
+    flecs_sparse_remove_t(sp, int, 70000);
+    test_int(flecs_sparse_count(sp), 2);
+    test_bool(flecs_sparse_is_alive(sp, 70000), false);
+    test_bool(flecs_sparse_is_alive(sp, high), true);
+    test_bool(flecs_sparse_is_alive(sp, 3), true);
+
+    /* Shrinking drops the pages nothing lives in and keeps the rest */
+    flecs_sparse_remove_t(sp, int, high);
+    flecs_sparse_shrink(sp);
+    test_int(flecs_sparse_count(sp), 1);
+    test_assert(flecs_sparse_get_t(sp, int, 3) == ptr_low);
+    test_int(*ptr_low, 30);
+    test_assert(flecs_sparse_get_t(sp, int, high) == NULL);
+
+    ptr_high = flecs_sparse_insert_t(sp, int, high);
+    test_assert(ptr_high != NULL);
+    test_int(*ptr_high, 0);
+    test_int(flecs_sparse_count(sp), 2);
+
+    flecs_sparse_free(sp);
+}
+
 void Sparse_bitset_negative_index(void) {
     install_test_abort();
 
